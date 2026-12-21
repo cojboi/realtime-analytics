@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Signal desk | Live event simulator</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;width:min(1100px,92%);color:#edf4fa;background:#0c1521;font:16px/1.55 system-ui;font-variant-numeric:tabular-nums}
+header,nav,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header,footer{padding:24px 0;color:#a6b9cb}h1{font-size:clamp(32px,5vw,58px);letter-spacing:-.05em;margin:14px 0}
+a,#state{color:#79efd4}article,.tile{background:#142335;border:1px solid #2c4054;border-radius:14px;padding:20px}
+button,select{padding:10px 14px;font:inherit;background:#1b3045;color:white;border:1px solid #456077;border-radius:8px;cursor:pointer}
+button[aria-pressed=true]{color:#13243b;background:#ffc977}
+nav{margin:20px 0}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:16px 0}
+strong{display:block;font-size:clamp(22px,3vw,38px);letter-spacing:-.03em}small{color:#bacbd8}
+#bars{display:flex;gap:2px;height:235px;align-items:end;border-bottom:1px solid #5e7388;background:repeating-linear-gradient(#314255 0 1px,transparent 1px 25%);margin-top:18px}
+#bars div{background:#5bd9bf;flex:1;border-radius:3px 3px 0 0}#bars div:hover{background:white}
+table{width:100%;text-align:left;border-collapse:collapse;font-size:14px}
+td,th{border-bottom:1px solid #30485b;padding:9px 0}
+.bad{color:#ffab88}h2{font-size:18px}footer{font-size:14px}
+@media(max-width:680px){.cards{grid-template-columns:repeat(2,1fr);gap:8px}.tile,article{padding:12px}#bars{gap:1px}button,select{font-size:14px}}
+</style>
+<header>ONAJI / DATA LAB <a href="https://github.com/cojboi/realtime-analytics">View source ↗</a></header>
+<div class="row"><h1>Service traffic</h1><span id="state">● Simulated live feed</span></div>
+<nav><select id="channel" aria-label="Channel"><option>All</option><option>Web</option><option>Mobile</option><option>Partner</option></select>
+<select id="period" aria-label="Window"><option value="30">Last 30 seconds</option><option value="60">Last 60 seconds</option></select>
+<button id="burst" aria-pressed="false">Traffic spike</button><button id="pause">Pause</button><button id="reset">Reset</button></nav>
+<div class="cards">
+<div class="tile"><small>Requests</small><strong id="count"></strong></div>
+<div class="tile"><small>Requests / sec</small><strong id="rate"></strong></div>
+<div class="tile"><small>P95 latency</small><strong id="latency"></strong></div>
+<div class="tile"><small>Error rate</small><strong id="errors"></strong></div>
+</div>
+<article><div class="row"><b>Requests per second</b><small id="scale"></small></div>
+<div id="bars" role="img" aria-label="Request counts from oldest to newest"></div>
+<div class="row"><small id="start"></small><small>Now</small></div>
+<h2>Latest requests</h2>
+<table><thead><tr><th>Age</th><th>Channel</th><th>Latency</th><th>Result</th></tr></thead><tbody id="events"></tbody></table>
+</article>
+<footer>Synthetic events · One tick per second · No customer data<a href="https://cojboi.github.io/">Portfolio</a></footer>
+<script type="module">
+import {createFeed,windowStats} from './stream.js';
+const el=id=>document.getElementById(id);
+let next,now,events,paused,burst;
+function render(){
+  const windowSize=Number(el('period').value);
+  const channel=el('channel').value;
+  const stats=windowStats(events,now,windowSize,channel);
+  el('count').textContent=stats.count;
+  el('rate').textContent=stats.rate.toFixed(1);
+  el('latency').textContent=stats.p95===null?'—':stats.p95+' ms';
+  el('errors').textContent=(stats.errors*100).toFixed(1)+'%';
+  const peak=Math.max(...stats.buckets,1);
+  el('scale').textContent='Peak '+peak+' / sec';
+  el('start').textContent=(windowSize-1)+'s ago';
+  el('bars').replaceChildren(...stats.buckets.map((n,i)=>{
+    const bar=document.createElement('div');
+    bar.style.height=n/peak*100+'%';
+    bar.title=(windowSize-i-1)+'s ago · '+n+' requests';
+    return bar;
+  }));
+  const latest=events.filter(e=>now-e.time<windowSize&&(channel==='All'||e.channel===channel)).slice(-5).reverse();
+  el('events').replaceChildren(...latest.map(e=>{
+    const row=document.createElement('tr');
+    for(const value of [now-e.time+'s',e.channel,e.ms+' ms',e.failed?'Error':'OK'])row.insertCell().textContent=value;
+    if(e.failed)row.className='bad';
+    return row;
+  }));
+  el('pause').textContent=paused?'Resume':'Pause';
+  el('burst').setAttribute('aria-pressed',String(burst));
+  el('state').textContent=paused?'Paused':burst?'● Simulated traffic spike':'● Simulated live feed';
+}
+function reset(){
+  next=createFeed(); now=0; paused=false; burst=false; events=[];
+  for(let t=-59;t<=0;t++)events.push(...next(t));
+  render();
+}
+el('burst').onclick=()=>{burst=!burst;render()};
+el('pause').onclick=()=>{paused=!paused;render()};
+el('reset').onclick=reset;
+el('channel').onchange=el('period').onchange=render;
+reset();
+setInterval(()=>{
+  if(paused)return;
+  now++;
+  events=events.filter(e=>now-e.time<60).concat(next(now,burst));
+  render();
+},1000);
+</script></html>
